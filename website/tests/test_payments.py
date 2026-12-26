@@ -351,6 +351,7 @@ class CheckoutViewTests(PaymentTestBase):
 
     def _checkout_payload(self):
         return {
+            "checkout_token": self.client.get("/checkout/").context["form"].initial["checkout_token"],
             "full_name": "Test Buyer",
             "phone": "+79990000000",
             "email": "buyer@example.com",

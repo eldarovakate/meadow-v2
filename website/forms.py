@@ -40,7 +40,7 @@ class CheckoutForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 3}),
     )
     # Одноразовый ключ отправки формы: защищает от двойного POST (см. checkout_view).
-    checkout_token = forms.CharField(widget=forms.HiddenInput, required=False, max_length=64)
+    checkout_token = forms.CharField(widget=forms.HiddenInput, max_length=64)
 
     def clean_phone(self):
         phone = normalize_phone(self.cleaned_data["phone"])

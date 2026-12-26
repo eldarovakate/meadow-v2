@@ -19,8 +19,9 @@ from website.payments import process_webhook_event
 from .test_payments import PaymentTestBase, User, make_payment
 
 
-def checkout_payload(**overrides):
+def checkout_payload(client, **overrides):
     data = {
+        "checkout_token": client.get("/checkout/").context["form"].initial["checkout_token"],
         "full_name": "Test Buyer",
         "phone": "+79990000000",
         "email": "buyer@example.com",
@@ -58,7 +59,7 @@ class ServerSideStockTests(LoggedInBase):
         orders_before = Order.objects.count()
 
         with patch("website.payments.yookassa_client") as mock_client:
-            response = self.client.post("/checkout/", data=checkout_payload())
+            response = self.client.post("/checkout/", data=checkout_payload(self.client))
             mock_client.create_payment.assert_not_called()
 
         self.assertEqual(response.status_code, 200)
@@ -90,7 +91,7 @@ class ServerSideStockTests(LoggedInBase):
         mock_client.create_payment.return_value = make_payment("pay_ok", "pending", "3000.00", order_id=1)
         self.set_cart({f"{self.product.id}:M": 2})
 
-        response = self.client.post("/checkout/", data=checkout_payload())
+        response = self.client.post("/checkout/", data=checkout_payload(self.client))
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, "https://yookassa.ru/pay/fake")
@@ -152,7 +153,7 @@ class PendingReturnTests(LoggedInBase):
 
         # 1. создать заказ → уход в ЮKassa
         mock_client.create_payment.return_value = make_payment("pay_same", "pending", "1500.00", order_id=0)
-        response = self.client.post("/checkout/", data=checkout_payload())
+        response = self.client.post("/checkout/", data=checkout_payload(self.client))
         self.assertEqual(response.url, "https://yookassa.ru/pay/fake")
         order = Order.objects.get()
         self.assertEqual(self.stock_m(), stock_before - 1)
@@ -199,7 +200,7 @@ class DoubleSubmitTests(LoggedInBase):
         mock_client.create_payment.return_value = make_payment("pay_dbl", "pending", "1500.00", order_id=0)
         self.set_cart({f"{self.product.id}:M": 1})
         stock_before = self.stock_m()
-        payload = checkout_payload(checkout_token="tok-123")
+        payload = checkout_payload(self.client)
 
         first = self.client.post("/checkout/", data=payload)
         self.set_cart({f"{self.product.id}:M": 1})  # как будто второй запрос прочитал корзину до очистки
@@ -246,11 +247,11 @@ class PhoneValidationTests(LoggedInBase):
         mock_client.create_payment.return_value = make_payment("pay_ph", "pending", "1500.00", order_id=0)
         self.set_cart({f"{self.product.id}:M": 1})
 
-        bad = self.client.post("/checkout/", data=checkout_payload(phone="12345"))
+        bad = self.client.post("/checkout/", data=checkout_payload(self.client, phone="12345"))
         self.assertEqual(bad.status_code, 200)
         self.assertFalse(Order.objects.exists())
 
-        self.client.post("/checkout/", data=checkout_payload(phone="8 (999) 123-45-67"))
+        self.client.post("/checkout/", data=checkout_payload(self.client, phone="8 (999) 123-45-67"))
         self.assertEqual(Order.objects.get().phone, "+79991234567")
 
 

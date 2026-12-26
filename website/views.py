@@ -1,5 +1,4 @@
 import logging
-import uuid
 from functools import wraps
 
 from django.conf import settings
@@ -11,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
@@ -19,6 +19,7 @@ from accounts.models import Profile
 
 from .cart import (
     add_item,
+    checkout_token_for,
     clear_cart,
     find_line,
     get_cart,
@@ -42,6 +43,7 @@ from .payments import (
     sync_order_payment,
 )
 from .stock import InsufficientStockError, is_product_sellable, reserve_stock_for_lines
+from .utils import MAX_RUBLES
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +180,7 @@ def checkout_view(request):
         return redirect("cart")
 
     total = sum(line["subtotal"] for line in lines)
+    expected_token = checkout_token_for(request, lines)
     profile = Profile.objects.filter(user=request.user).first()
 
     initial = {
@@ -191,15 +194,26 @@ def checkout_view(request):
     }
 
     if request.method == "POST":
+        # Никогда не создавать платёж на сумму, которую покупателю ещё не показали.
+        if not constant_time_compare(checkout_token, expected_token):
+            data = request.POST.copy()
+            data["checkout_token"] = expected_token
+            messages.error(request, "Проверьте состав и сумму заказа ещё раз. Заказ пока не создан.")
+            return render(request, "website/checkout_page.html", {
+                "form": CheckoutForm(data), "lines": lines, "total": total,
+            })
+
         form = CheckoutForm(request.POST)
         if form.is_valid():
             # Единственный источник истины для preorder/sales — server-side settings.SALES_MODE,
             # а не что-либо в request. Ниже это единственная развилка, решающая, вызывать ли ЮKassa.
             is_preorder = settings.SALES_MODE == "preorder"
             order_data = dict(form.cleaned_data)
-            checkout_token = order_data.pop("checkout_token") or uuid.uuid4().hex
+            checkout_token = order_data.pop("checkout_token")
 
             try:
+                if not 0 < total <= MAX_RUBLES:
+                    raise InsufficientStockError("Не удалось подтвердить сумму заказа. Свяжитесь с нами.")
                 with transaction.atomic():
                     reserve_stock_for_lines(lines)
                     # checkout_token уникален: если параллельный POST той же формы уже
@@ -222,6 +236,10 @@ def checkout_view(request):
                             unit_price=line["unit_price"],
                         )
             except InsufficientStockError as exc:
+                # A concurrent submission may already have reserved the last unit.
+                existing = Order.objects.filter(user=request.user, checkout_token=checkout_token).first()
+                if existing:
+                    return redirect("order_success", order_id=existing.pk)
                 messages.error(request, str(exc))
                 return render(request, "website/checkout_page.html", {"form": form, "lines": lines, "total": total})
             except IntegrityError:
@@ -248,7 +266,7 @@ def checkout_view(request):
 
             return redirect(payment_url)
     else:
-        form = CheckoutForm(initial={**initial, "checkout_token": uuid.uuid4().hex})
+        form = CheckoutForm(initial={**initial, "checkout_token": expected_token})
 
     return render(request, "website/checkout_page.html", {"form": form, "lines": lines, "total": total})
 

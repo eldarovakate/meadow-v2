@@ -1,6 +1,7 @@
 import re
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from wagtail.models import Orderable, Page
 from wagtail.fields import RichTextField, StreamField
@@ -196,6 +197,16 @@ class ProductPage(LatinSlugMixin, Page):
             FieldPanel('model_height'),
         ], heading="Посадка и модель (необязательно)"),
     ]
+
+    def clean(self):
+        super().clean()
+        errors = {
+            field: "Укажите цену в целых рублях, например 4 800 ₽."
+            for field in ("price", "old_price")
+            if getattr(self, field) and parse_price_to_int(getattr(self, field)) is None
+        }
+        if errors:
+            raise ValidationError(errors)
 
     def get_context(self, request):
         context = super().get_context(request)

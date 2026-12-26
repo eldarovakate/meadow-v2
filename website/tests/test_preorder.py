@@ -16,8 +16,9 @@ from website.models import Order
 from website.tests.test_payments import PaymentTestBase, make_payment
 
 
-def _checkout_payload():
+def _checkout_payload(client):
     return {
+        "checkout_token": client.get("/checkout/").context["form"].initial["checkout_token"],
         "full_name": "Test Buyer",
         "phone": "+79990000000",
         "email": "buyer@example.com",
@@ -41,7 +42,7 @@ class PreorderCheckoutTests(PaymentTestBase):
 
     @patch("website.payments.yookassa_client")
     def test_preorder_checkout_never_calls_yookassa(self, mock_client):
-        response = self.client.post("/checkout/", data=_checkout_payload())
+        response = self.client.post("/checkout/", data=_checkout_payload(self.client))
 
         order = Order.objects.latest("created_at")
         self.assertTrue(order.is_preorder)
@@ -52,7 +53,7 @@ class PreorderCheckoutTests(PaymentTestBase):
         self.assertRedirects(response, f"/checkout/success/{order.id}/")
 
     def test_preorder_saves_items_contacts_and_total(self):
-        self.client.post("/checkout/", data=_checkout_payload())
+        self.client.post("/checkout/", data=_checkout_payload(self.client))
 
         order = Order.objects.latest("created_at")
         self.assertEqual(order.user, self.user)
@@ -72,13 +73,13 @@ class PreorderCheckoutTests(PaymentTestBase):
     def test_preorder_reserves_stock_like_normal_checkout(self):
         stock_before = self.product.size_stocks.get(size="M").quantity
 
-        self.client.post("/checkout/", data=_checkout_payload())
+        self.client.post("/checkout/", data=_checkout_payload(self.client))
 
         stock_after = self.product.size_stocks.get(size="M").quantity
         self.assertEqual(stock_after, stock_before - 1)
 
     def test_preorder_success_page_shows_preorder_state_and_order_number(self):
-        response = self.client.post("/checkout/", data=_checkout_payload(), follow=True)
+        response = self.client.post("/checkout/", data=_checkout_payload(self.client), follow=True)
 
         self.assertEqual(response.context["payment_state"], "preorder")
         order = response.context["order"]
@@ -89,7 +90,7 @@ class PreorderCheckoutTests(PaymentTestBase):
     @patch("website.payments.yookassa_client")
     def test_retry_endpoint_never_calls_yookassa_for_a_preorder(self, mock_client):
         """Defense in depth: even a raw POST to the payment-retry URL must not create a YooKassa payment."""
-        self.client.post("/checkout/", data=_checkout_payload())
+        self.client.post("/checkout/", data=_checkout_payload(self.client))
         order = Order.objects.latest("created_at")
 
         response = self.client.post(f"/checkout/success/{order.id}/retry/")
@@ -116,7 +117,7 @@ class SalesModeStillWorksTests(PaymentTestBase):
     def test_sales_mode_checkout_still_calls_yookassa_and_redirects_to_payment(self, mock_client):
         mock_client.create_payment.return_value = make_payment("pay_new", "pending", "1500.00", order_id=999999)
 
-        response = self.client.post("/checkout/", data=_checkout_payload())
+        response = self.client.post("/checkout/", data=_checkout_payload(self.client))
 
         order = Order.objects.latest("created_at")
         self.assertFalse(order.is_preorder)

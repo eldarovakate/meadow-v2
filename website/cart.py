@@ -1,3 +1,9 @@
+import json
+import uuid
+
+from django.conf import settings
+from django.utils.crypto import salted_hmac
+
 from .utils import parse_price_to_int
 
 SESSION_KEY = "cart"
@@ -11,7 +17,17 @@ def get_cart(request):
     return dict(request.session.get(SESSION_KEY, {}))
 
 
+def checkout_token_for(request, lines):
+    """Same basket in two tabs -> one order. Any new terms require confirmation."""
+    revision = request.session.get("cart_revision") or request.session.session_key
+    items = sorted((row["key"], row["quantity"], row["unit_price"]) for row in lines)
+    data = json.dumps([request.user.pk, revision, settings.SALES_MODE, items])
+    return salted_hmac("website.checkout.v1", data, algorithm="sha256").hexdigest()
+
+
 def _save_cart(request, cart):
+    if request.session.get(SESSION_KEY) != cart:
+        request.session["cart_revision"] = uuid.uuid4().hex
     request.session[SESSION_KEY] = cart
     request.session.modified = True
 

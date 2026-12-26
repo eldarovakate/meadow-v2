@@ -6,12 +6,21 @@ _MONTHS_GENITIVE_RU = [
 ]
 
 
+# Order.total and OrderItem.unit_price are PositiveIntegerFields in whole rubles.
+MAX_RUBLES = 2_147_483_647
+_RUBLES = re.compile(
+    r"(?P<amount>[0-9]{1,10}|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3}){1,3})"
+    r"(?:[.,]00)?\s*(?:₽|руб\.?|р\.?)?", re.IGNORECASE,
+)
+
+
 def parse_price_to_int(price):
-    """Extract an integer amount from a free-text price string like '4800 ₽'."""
-    if not price:
+    """Only unambiguous whole rubles. Never turn 4 800,00 into 480 000."""
+    match = _RUBLES.fullmatch(str(price).strip())
+    if not match:
         return None
-    digits = re.sub(r'[^\d]', '', str(price))
-    return int(digits) if digits else None
+    amount = int("".join(match["amount"].split()))
+    return amount if 0 < amount <= MAX_RUBLES else None
 
 
 def format_date_ru(d):
