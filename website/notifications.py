@@ -3,6 +3,7 @@ import logging
 import requests
 from django.conf import settings
 from django.core.mail import send_mail
+from django.urls import reverse
 
 logger = logging.getLogger(__name__)
 
@@ -46,16 +47,7 @@ def send_order_notifications(order):
     except Exception:
         logger.exception("Не удалось отправить email-уведомление о заказе №%s", order.id)
 
-    if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID:
-        try:
-            requests.post(
-                f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
-                data={"chat_id": settings.TELEGRAM_CHAT_ID, "text": summary},
-                timeout=5,
-                proxies={"http": None, "https": None},
-            )
-        except Exception:
-            logger.exception("Не удалось отправить Telegram-уведомление о заказе №%s", order.id)
+    _send_telegram(order, headline)
 
 
 def send_payment_confirmed_notification(order):
@@ -72,13 +64,31 @@ def send_payment_confirmed_notification(order):
     except Exception:
         logger.exception("Не удалось отправить email-уведомление об оплате заказа №%s", order.id)
 
-    if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID:
-        try:
-            requests.post(
-                f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
-                data={"chat_id": settings.TELEGRAM_CHAT_ID, "text": message},
-                timeout=5,
-                proxies={"http": None, "https": None},
-            )
-        except Exception:
-            logger.exception("Не удалось отправить Telegram-уведомление об оплате заказа №%s", order.id)
+    _send_telegram(order, f"Оплата подтверждена за заказ №{order.pk}")
+
+
+def _send_telegram(order, headline):
+    """Keep buyer data in the authenticated admin. Never log the Bot API URL."""
+    if not settings.TELEGRAM_BOT_TOKEN or not settings.TELEGRAM_CHAT_ID:
+        return
+
+    try:
+        path = reverse("admin:website_order_change", args=[order.pk])
+        link = settings.SITE_URL.rstrip("/") + path
+        response = requests.post(
+            f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
+            data={
+                "chat_id": settings.TELEGRAM_CHAT_ID,
+                "text": f"{headline}\nСумма {order.total} ₽\n{link}",
+                "disable_web_page_preview": True,
+            },
+            timeout=5,
+            allow_redirects=False,
+            proxies={"http": None, "https": None},
+        )
+        result = response.json() if response.status_code == 200 else None
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            logger.warning("Telegram не принял уведомление по заказу №%s (HTTP %s)", order.pk, response.status_code)
+    except Exception:
+        # requests includes the complete URL (and hence the bot token) in some exceptions.
+        logger.warning("Сбой отправки уведомления Telegram по заказу №%s", order.pk)
