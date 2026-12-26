@@ -12,7 +12,7 @@ from django.db import IntegrityError, transaction
 from django.test import Client, override_settings
 
 from website.forms import normalize_phone
-from website.models import Order, ProductPage, ProductSizeStock
+from website.models import Order, ProductPage, ProductSizeStock, ShoppingState
 from website.notifications import send_order_notifications, send_payment_confirmed_notification
 from website.payments import process_webhook_event
 
@@ -42,9 +42,7 @@ class LoggedInBase(PaymentTestBase):
         self.client.login(username="buyer", password="pw12345!")
 
     def set_cart(self, cart):
-        session = self.client.session
-        session["cart"] = cart
-        session.save()
+        ShoppingState.objects.update_or_create(user=self.user, defaults={"cart": cart})
 
     def stock_m(self):
         return ProductSizeStock.objects.get(page=self.product, size="M").quantity
@@ -104,7 +102,7 @@ class ServerSideStockTests(LoggedInBase):
         """The old bypass: /cart/update/<id>/-/ used to add a size-less line with any quantity."""
         self.set_cart({})
         self.client.post(f"/cart/update/{self.product.id}/-/", data={"quantity": 50})
-        self.assertEqual(self.client.session.get("cart"), {})
+        self.assertEqual(ShoppingState.objects.get(user=self.user).cart, {})
 
 
 class CartAddAvailabilityTests(LoggedInBase):
@@ -120,7 +118,7 @@ class CartAddAvailabilityTests(LoggedInBase):
     def test_available_product_added(self):
         response = self.add()
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.session["cart"], {f"{self.product.id}:M": 1})
+        self.assertEqual(ShoppingState.objects.get(user=self.user).cart, {f"{self.product.id}:M": 1})
 
     def test_sold_out_status_rejected_even_with_stock(self):
         self.product.status = ProductPage.SOLD_OUT

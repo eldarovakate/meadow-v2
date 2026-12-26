@@ -2,7 +2,7 @@
 formatting, empty states."""
 
 from website.cart import format_rub, plural_items
-from website.models import ProductSizeStock
+from website.models import ProductSizeStock, ShoppingState
 
 from .test_product_page import ServedProductBase
 
@@ -38,7 +38,7 @@ class CartJsonTests(ServedProductBase):
         third = self.add()
         self.assertTrue(third["capped"])
         self.assertEqual(third["item"]["quantity"], 2)
-        self.assertEqual(len(self.client.session["cart"]), 1)
+        self.assertEqual(len(ShoppingState.objects.get(guest_id=self.client.session["shopping_guest"]).cart), 1)
 
     def test_update_quantity_recalculates_line_and_totals(self):
         self.add()

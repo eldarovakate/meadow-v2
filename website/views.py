@@ -22,7 +22,6 @@ from .cart import (
     checkout_token_for,
     clear_cart,
     find_line,
-    get_cart,
     get_cart_count,
     get_cart_lines,
     get_cart_summary,
@@ -44,6 +43,7 @@ from .payments import (
 )
 from .stock import InsufficientStockError, is_product_sellable, reserve_stock_for_lines
 from .utils import MAX_RUBLES
+from .telegram_queue import enqueue
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +215,7 @@ def checkout_view(request):
                 if not 0 < total <= MAX_RUBLES:
                     raise InsufficientStockError("Не удалось подтвердить сумму заказа. Свяжитесь с нами.")
                 with transaction.atomic():
+                    clear_cart(request)
                     reserve_stock_for_lines(lines)
                     # checkout_token уникален: если параллельный POST той же формы уже
                     # создал заказ, здесь будет IntegrityError и вся транзакция
@@ -235,6 +236,7 @@ def checkout_view(request):
                             quantity=line["quantity"],
                             unit_price=line["unit_price"],
                         )
+                    enqueue(order, "created")
             except InsufficientStockError as exc:
                 # A concurrent submission may already have reserved the last unit.
                 existing = Order.objects.filter(user=request.user, checkout_token=checkout_token).first()
@@ -248,7 +250,6 @@ def checkout_view(request):
                     return redirect("order_success", order_id=existing.id)
                 raise
 
-            clear_cart(request)
             send_order_notifications(order)
 
             if is_preorder:
@@ -430,12 +431,13 @@ def cart_add_view(request, page_id):
                 return JsonResponse({"ok": False, "error": "Выберите доступный размер"}, status=400)
             return redirect(request.POST.get("next") or product.url)
 
-    before = get_cart(request).get(f"{product.id}:{size or '-'}", 0)
-    new_quantity = add_item(request, product.id, size, quantity=1, max_quantity=max_quantity)
+    if not size_stocks and size:
+        return JsonResponse({"ok": False, "error": "Размер недоступен"}, status=400)
+    _, capped = add_item(request, product.id, size, quantity=1, max_quantity=max_quantity)
 
     if is_ajax:
         # capped: количество упёрлось в остаток — мини-корзина скажет об этом, а не сделает вид, что добавила
-        return _cart_json(request, product.id, size, capped=new_quantity == before)
+        return _cart_json(request, product.id, size, capped=capped)
 
     next_url = request.POST.get("next") or "/cart/"
     return redirect(next_url)
@@ -459,11 +461,14 @@ def cart_update_view(request, page_id, size):
 
     max_quantity = None
     product = ProductPage.objects.filter(id=page_id).first()
-    if product and size_value:
+    if not product or not is_product_sellable(product):
+        max_quantity = 0
+    elif size_value:
         stock = product.size_stocks.filter(size=size_value).first()
         max_quantity = stock.quantity if stock else 0
 
-    update_quantity(request, page_id, size_value, quantity, max_quantity=max_quantity)
+    delta = {"1": 1, "-1": -1}.get(request.POST.get("delta"))
+    update_quantity(request, page_id, size_value, quantity, max_quantity=max_quantity, delta=delta)
     if request.headers.get("x-requested-with") == "XMLHttpRequest":
         return _cart_json(request, page_id, size_value)
     return redirect("cart")
@@ -471,8 +476,9 @@ def cart_update_view(request, page_id, size):
 
 @require_POST
 def favorite_toggle_view(request, page_id):
-    get_object_or_404(ProductPage, id=page_id)
-    is_favorite = toggle_favorite(request, page_id)
+    get_object_or_404(ProductPage.objects.live(), id=page_id)
+    desired = {"1": True, "0": False}.get(request.POST.get("favorite"))
+    is_favorite = toggle_favorite(request, page_id, desired=desired)
 
     if request.headers.get("x-requested-with") == "XMLHttpRequest":
         return JsonResponse({"is_favorite": is_favorite, "favorite_count": get_favorite_count(request)})

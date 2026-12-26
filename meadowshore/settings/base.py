@@ -37,6 +37,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'website.middleware.StorefrontDomainMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -108,6 +109,7 @@ LOGIN_REDIRECT_URL = '/account/'
 ORDER_NOTIFICATION_EMAIL = config('ORDER_NOTIFICATION_EMAIL', default='info@meadowshore.ru')
 TELEGRAM_BOT_TOKEN = config('TELEGRAM_BOT_TOKEN', default='')
 TELEGRAM_CHAT_ID = config('TELEGRAM_CHAT_ID', default='')
+TELEGRAM_HTTPS_PROXY = config('TELEGRAM_HTTPS_PROXY', default='')
 
 # ЮKassa
 YOOKASSA_SHOP_ID = config('YOOKASSA_SHOP_ID', default='')

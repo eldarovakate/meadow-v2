@@ -47,8 +47,6 @@ def send_order_notifications(order):
     except Exception:
         logger.exception("Не удалось отправить email-уведомление о заказе №%s", order.id)
 
-    _send_telegram(order, headline)
-
 
 def send_payment_confirmed_notification(order):
     """Отправляется ровно один раз — вызывается только из идемпотентного перехода NEW -> PAID."""
@@ -64,13 +62,11 @@ def send_payment_confirmed_notification(order):
     except Exception:
         logger.exception("Не удалось отправить email-уведомление об оплате заказа №%s", order.id)
 
-    _send_telegram(order, f"Оплата подтверждена за заказ №{order.pk}")
-
 
 def _send_telegram(order, headline):
     """Keep buyer data in the authenticated admin. Never log the Bot API URL."""
     if not settings.TELEGRAM_BOT_TOKEN or not settings.TELEGRAM_CHAT_ID:
-        return
+        return False
 
     try:
         path = reverse("admin:website_order_change", args=[order.pk])
@@ -82,13 +78,16 @@ def _send_telegram(order, headline):
                 "text": f"{headline}\nСумма {order.total} ₽\n{link}",
                 "disable_web_page_preview": True,
             },
-            timeout=5,
+            timeout=(5, 10),
             allow_redirects=False,
-            proxies={"http": None, "https": None},
+            proxies={"https": settings.TELEGRAM_HTTPS_PROXY or None},
         )
         result = response.json() if response.status_code == 200 else None
         if not isinstance(result, dict) or result.get("ok") is not True:
             logger.warning("Telegram не принял уведомление по заказу №%s (HTTP %s)", order.pk, response.status_code)
+            return False
+        return True
     except Exception:
         # requests includes the complete URL (and hence the bot token) in some exceptions.
         logger.warning("Сбой отправки уведомления Telegram по заказу №%s", order.pk)
+        return False

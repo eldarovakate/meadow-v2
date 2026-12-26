@@ -183,6 +183,7 @@ def mark_order_paid(order):
     """
     from .models import Order
     from .notifications import send_payment_confirmed_notification
+    from .telegram_queue import enqueue
 
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
@@ -190,6 +191,7 @@ def mark_order_paid(order):
             return locked
         locked.status = Order.STATUS_PAID
         locked.save(update_fields=["status"])
+        enqueue(locked, "paid")
         transaction.on_commit(lambda: send_payment_confirmed_notification(locked))
 
     return locked

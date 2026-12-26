@@ -1,8 +1,10 @@
 import re
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from wagtail.models import Orderable, Page
 from wagtail.fields import RichTextField, StreamField
 from wagtail.admin.panels import FieldPanel, MultiFieldPanel, InlinePanel
@@ -584,3 +586,38 @@ class OrderItem(models.Model):
     @property
     def subtotal(self):
         return self.unit_price * self.quantity
+
+class ShoppingState(models.Model):
+    """One current basket per account, or an expiring visitor basket."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    guest_id = models.UUIDField(unique=True, null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    cart = models.JSONField(default=dict, blank=True)
+    favorites = models.JSONField(default=list, blank=True)
+    revision = models.UUIDField(default=uuid.uuid4, editable=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                check=(models.Q(user__isnull=False, guest_id__isnull=True, expires_at__isnull=True)
+                       | models.Q(user__isnull=True, guest_id__isnull=False, expires_at__isnull=False)),
+                name="shop_state_one_owner",
+            ),
+        ]
+
+
+class TelegramNotice(models.Model):
+    """Transactional outbox. No recipient data or API tokens are stored here."""
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="telegram_notices")
+    event = models.CharField(max_length=16, choices=[("created", "Создан"), ("paid", "Оплачен")])
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_try = models.DateTimeField(default=timezone.now, db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    lease = models.UUIDField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    problem = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["order", "event"], name="telegram_order_event_once"),
+        ]

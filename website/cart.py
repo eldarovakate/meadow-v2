@@ -1,12 +1,10 @@
 import json
-import uuid
 
 from django.conf import settings
 from django.utils.crypto import salted_hmac
 
+from .shopping import edit_state, state
 from .utils import parse_price_to_int
-
-SESSION_KEY = "cart"
 
 
 def _make_key(product_id, size):
@@ -14,56 +12,46 @@ def _make_key(product_id, size):
 
 
 def get_cart(request):
-    return dict(request.session.get(SESSION_KEY, {}))
+    return dict(state(request).cart)
 
 
 def checkout_token_for(request, lines):
     """Same basket in two tabs -> one order. Any new terms require confirmation."""
-    revision = request.session.get("cart_revision") or request.session.session_key
+    revision = state(request).revision.hex
     items = sorted((row["key"], row["quantity"], row["unit_price"]) for row in lines)
     data = json.dumps([request.user.pk, revision, settings.SALES_MODE, items])
     return salted_hmac("website.checkout.v1", data, algorithm="sha256").hexdigest()
 
 
-def _save_cart(request, cart):
-    if request.session.get(SESSION_KEY) != cart:
-        request.session["cart_revision"] = uuid.uuid4().hex
-    request.session[SESSION_KEY] = cart
-    request.session.modified = True
-
-
 def add_item(request, product_id, size, quantity=1, max_quantity=None):
-    cart = get_cart(request)
     key = _make_key(product_id, size)
-    current = cart.get(key, 0)
-    new_quantity = current + quantity
-    if max_quantity is not None:
-        new_quantity = min(new_quantity, max_quantity)
-    cart[key] = new_quantity
-    _save_cart(request, cart)
-    return new_quantity
+    with edit_state(request) as row:
+        current = row.cart.get(key, 0)
+        new_quantity = current + quantity
+        if max_quantity is not None:
+            new_quantity = min(new_quantity, max_quantity)
+        row.cart[key] = new_quantity
+    return new_quantity, new_quantity <= current
 
 
 def remove_item(request, product_id, size):
-    cart = get_cart(request)
-    cart.pop(_make_key(product_id, size), None)
-    _save_cart(request, cart)
+    with edit_state(request) as row:
+        row.cart.pop(_make_key(product_id, size), None)
 
 
-def update_quantity(request, product_id, size, quantity, max_quantity=None):
-    cart = get_cart(request)
+def update_quantity(request, product_id, size, quantity, max_quantity=None, delta=None):
     key = _make_key(product_id, size)
-    if key not in cart:
-        # Только изменение существующей строки: новые позиции (в т.ч. «без размера»)
-        # попадают в корзину исключительно через add_item с проверками в cart_add_view.
-        return
-    if quantity <= 0:
-        cart.pop(key, None)
-    else:
+    with edit_state(request) as row:
+        if key not in row.cart:
+            return
+        if delta in (-1, 1):
+            quantity = row.cart[key] + delta
         if max_quantity is not None:
             quantity = min(quantity, max_quantity)
-        cart[key] = quantity
-    _save_cart(request, cart)
+        if quantity <= 0:
+            row.cart.pop(key, None)
+        else:
+            row.cart[key] = quantity
 
 
 def get_product_cart_sizes(request, product_id):
@@ -84,7 +72,7 @@ def get_cart_lines(request):
         return []
 
     product_ids = {int(key.split(':', 1)[0]) for key in cart}
-    products = {p.id: p for p in ProductPage.objects.filter(id__in=product_ids).live()}
+    products = {p.id: p for p in ProductPage.objects.filter(id__in=product_ids).live().prefetch_related("size_stocks")}
 
     lines = []
     for key, quantity in cart.items():
@@ -174,4 +162,10 @@ def find_line(lines, product_id, size):
 
 
 def clear_cart(request):
-    _save_cart(request, {})
+    """Call inside the order transaction. Never erase later edits on another device."""
+    from .stock import InsufficientStockError
+    expected = state(request).revision
+    with edit_state(request) as row:
+        if row.revision != expected:
+            raise InsufficientStockError("Корзина изменилась. Обновите страницу и проверьте заказ.")
+        row.cart = {}

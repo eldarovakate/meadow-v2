@@ -294,7 +294,9 @@ document.querySelectorAll('[data-favorite-form]').forEach((form) => {
 
     let data;
     try {
-      data = await postForm(form.getAttribute('action'), new FormData(form));
+      const body = new FormData(form);
+      body.set('favorite', button.getAttribute('aria-pressed') === 'true' ? '0' : '1');
+      data = await postForm(form.getAttribute('action'), body);
     } catch (err) {
       showToast('Не удалось обновить избранное. Попробуйте ещё раз.', { tone: 'error' });
       return;
@@ -676,6 +678,7 @@ document.querySelectorAll('[data-cart-item]').forEach((row) => {
     if (!button || button.disabled) return;
     const formData = new FormData(qtyForm);
     formData.set('quantity', button.value);
+    formData.set('delta', button === inc ? '1' : '-1');
 
     row.classList.add('is-updating');
     setBusy(dec, true);
@@ -693,7 +696,11 @@ document.querySelectorAll('[data-cart-item]').forEach((row) => {
     setBusy(dec, false);
     setBusy(inc, false);
     row.classList.remove('is-updating');
-    if (data.item) renderQty(data.item);
+    if (!data.item) {
+      window.location.reload();
+      return;
+    }
+    renderQty(data.item);
     renderCartSummary(data.summary);
     updateHeaderBadge('.header__icon-link--cart', 'data-cart-badge', data.cart_count);
   });
