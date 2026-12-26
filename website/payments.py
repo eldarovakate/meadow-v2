@@ -103,6 +103,8 @@ def _get_or_create_idempotence_key(order):
 
 def create_order_payment(order, return_url):
     """Создаёт платёж в ЮKassa (или переиспользует ответ по тому же Idempotence-Key) и возвращает ссылку на оплату."""
+    if not settings.CHECKOUT_ENABLED:
+        raise RuntimeError("Checkout is disabled")
     idempotence_key = _get_or_create_idempotence_key(order)
     payment = yookassa_client.create_payment(
         {

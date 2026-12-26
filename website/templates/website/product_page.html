@@ -138,6 +138,7 @@
         {{ in_cart_sizes|json_script:"in-cart-sizes" }}
         {% endif %}
 
+        {% if checkout_enabled %}
         <dl class="purchase-notes">
           {% if purchase_state == 'preorder' %}
           <div class="purchase-notes__row">
@@ -158,6 +159,7 @@
           </div>
           {% endif %}{% endwith %}
         </dl>
+        {% endif %}
 
         <div class="product-detail__favorite">
           {% include "includes/favorite_button.html" with product_id=page.id is_favorite=is_favorite %}
@@ -178,7 +180,9 @@
       {% if page.body %}<li><a href="#istoriya-printa">История принта</a></li>{% endif %}
       <li><a href="#harakteristiki">Характеристики</a></li>
       {% if page.care_items %}<li><a href="#uhod">Уход</a></li>{% endif %}
+      {% if checkout_enabled %}
       {% if settings.website.sitesettings.delivery_info or settings.website.sitesettings.payment_info %}<li><a href="#dostavka">Доставка</a></li>{% endif %}
+      {% endif %}
     </ul>
   </div>
 </nav>
@@ -321,6 +325,7 @@
   </div>
 </section>
 
+{% if checkout_enabled %}
 {# ---------- Доставка и оплата: компактная служебная строка ---------- #}
 {% with site_settings=settings.website.sitesettings %}
 {% if site_settings.delivery_info or site_settings.payment_info %}
@@ -356,6 +361,8 @@
 </div>
 {% endif %}
 {% endwith %}
+
+{% endif %}
 
 {# ---------- Другие вещи коллекции: шапка production-блока «По дороге» ---------- #}
 {% if related_products %}

@@ -17,12 +17,20 @@
 
       {% if payment_state == "preorder" %}
       <h1 class="order-success__title">Предзаказ оформлен</h1>
-      <p class="empty-state__text">Спасибо! Мы получили ваш предзаказ.<br>Оплата сейчас не требуется.<br>Открытие продаж Meadow Shore — {{ sales_open_date_ru }}.</p>
+      <p class="empty-state__text">Спасибо! Мы получили ваш предзаказ.<br>Оплата сейчас не требуется.{% if checkout_enabled and is_preorder %}<br>Открытие продаж Meadow Shore — {{ sales_open_date_ru }}.{% endif %}</p>
       <p class="empty-state__text">Номер предзаказа: #{{ order.id }}</p>
 
       {% elif payment_state == "paid" %}
       <h1 class="order-success__title">Спасибо за заказ!</h1>
       <p class="empty-state__text">Заказ №{{ order.id }} оплачен на сумму {{ order.total }} ₽.<br>Мы свяжемся с вами по телефону {{ order.phone }}, чтобы подтвердить детали доставки.</p>
+
+      {% elif not checkout_enabled and payment_state != "unavailable" %}
+      <h1 class="order-success__title">Заказ №{{ order.id }}</h1>
+      {% if payment_state == "pending" %}
+      <p class="empty-state__text">Оплата пока не подтверждена. Если вы уже оплатили заказ, обновите страницу через несколько минут.</p>
+      {% else %}
+      <p class="empty-state__text">Заказ не оплачен. Повторная оплата временно недоступна.</p>
+      {% endif %}
 
       {% elif payment_state == "pending" %}
       <h1 class="order-success__title">Заказ ожидает оплаты</h1>

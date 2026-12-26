@@ -1,6 +1,9 @@
 from .base import *
 import dj_database_url
 
+# После восстановления или переноса сервера продажи включаются явно.
+CHECKOUT_ENABLED = config("CHECKOUT_ENABLED", default=False, cast=bool)
+
 DEBUG = config('DEBUG', default=False, cast=bool)
 # Основной домен разрешён всегда; дополнительные хосты — через ALLOWED_HOSTS в .env.
 # Без "*": иначе Host-заголовок запроса мог бы подставлять чужой домен в абсолютные ссылки.

@@ -129,7 +129,5 @@ SALES_OPEN_DATE = date.fromisoformat(config('SALES_OPEN_DATE', default='2026-10-
 # С какой даты начнётся отправка предзаказов (показывается на странице товара в режиме preorder).
 PREORDER_SHIP_DATE = date.fromisoformat(config('PREORDER_SHIP_DATE', default=SALES_OPEN_DATE.isoformat()))
 
-# Показывать ли кнопку "Оформить заказ/предзаказ" в корзине. По умолчанию включено
-# (нужно на локальной/тестовой среде, чтобы продолжать дорабатывать checkout);
-# на проде временно выключается через CHECKOUT_ENABLED=False в .env.
+# Оформление, предзаказы и оплата. В production по умолчанию выключены.
 CHECKOUT_ENABLED = config('CHECKOUT_ENABLED', default=True, cast=bool)

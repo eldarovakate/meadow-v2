@@ -81,10 +81,12 @@
           <dt>Скидка</dt>
           <dd>−<span data-summary-discount>{{ summary.discount_display }}</span></dd>
         </div>
+        {% if checkout_enabled %}
         <div class="cart-summary__row cart-summary__row--muted">
           <dt>Доставка</dt>
           <dd>рассчитывается при оформлении</dd>
         </div>
+        {% endif %}
         <div class="cart-summary__row cart-summary__row--total">
           <dt>Итого</dt>
           <dd data-summary-total>{{ summary.total_display }}</dd>
@@ -95,6 +97,8 @@
       {% endif %}
       {% if checkout_enabled %}
       <a href="{% url 'checkout' %}" class="btn btn--primary cart-summary__checkout">{% if is_preorder %}Оформить предзаказ{% else %}Оформить заказ{% endif %}</a>
+      {% else %}
+      <p class="cart-summary__note">Оформление и оплата временно недоступны. Вы можете добавлять товары в корзину и избранное. Товары в корзине не резервируются.</p>
       {% endif %}
     </aside>
 

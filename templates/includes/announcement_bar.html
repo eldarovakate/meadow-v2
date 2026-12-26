@@ -1,4 +1,8 @@
-{% if is_preorder %}
+{% if not checkout_enabled %}
+<div class="announcement-bar" role="note">
+  <p class="announcement-bar__text">Приём заказов временно приостановлен</p>
+</div>
+{% elif is_preorder %}
 <div class="announcement-bar" role="note">
   <p class="announcement-bar__text">Открытие продаж — {{ sales_open_date_ru }}</p>
 </div>

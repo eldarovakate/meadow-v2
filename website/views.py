@@ -1,5 +1,6 @@
 import logging
 import uuid
+from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
@@ -149,6 +150,20 @@ def cart_view(request):
     return render(request, "website/cart_page.html", context)
 
 
+def checkout_required(view):
+    """Stop new orders and retries, including forms opened before a pause."""
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if not settings.CHECKOUT_ENABLED:
+            response = redirect("cart")
+            response["Cache-Control"] = "no-store"
+            return response
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
+@checkout_required
 @login_required
 def checkout_view(request):
     # Повторный POST той же формы (двойной клик / повторная отправка после того,
@@ -268,7 +283,11 @@ def order_success_view(request, order_id):
     # Покупатель вернулся из ЮKassa, не оплатив: даём вернуться к ТОМУ ЖЕ платежу
     # (confirmation_url из verified-ответа API) — без нового заказа и нового резерва.
     payment_url = None
-    if payment_state == "pending" and payment is not None and getattr(payment, "status", None) == "pending":
+    if (
+        settings.CHECKOUT_ENABLED
+        and payment_state == "pending"
+        and getattr(payment, "status", None) == "pending"
+    ):
         payment_url = getattr(getattr(payment, "confirmation", None), "confirmation_url", None)
 
     return render(request, "website/order_success_page.html", {
@@ -278,6 +297,7 @@ def order_success_view(request, order_id):
     })
 
 
+@checkout_required
 @login_required
 @require_POST
 def order_payment_retry_view(request, order_id):

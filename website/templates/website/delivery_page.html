@@ -29,8 +29,10 @@
   </div>
   <div class="container">
     <div class="delivery-hero__inner reveal">
-      <h1 class="delivery-hero__title">{{ page.headline }}</h1>
-      {% if page.intro %}
+      <h1 class="delivery-hero__title">{% if checkout_enabled %}{{ page.headline }}{% else %}Доставка и возврат{% endif %}</h1>
+      {% if not checkout_enabled %}
+      <p class="delivery-hero__sub">Сейчас мы не принимаем новые заказы. По вопросам доставки и возврата ранее оформленных заказов свяжитесь с нами.</p>
+      {% elif page.intro %}
       <div class="delivery-hero__sub richtext">{{ page.intro|richtext }}</div>
       {% endif %}
     </div>
