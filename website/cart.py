@@ -157,9 +157,5 @@ def find_line(lines, product_id, size):
     return next((line for line in lines if line['key'] == key), None)
 
 
-def get_cart_total(request):
-    return sum(line['subtotal'] for line in get_cart_lines(request))
-
-
 def clear_cart(request):
     _save_cart(request, {})

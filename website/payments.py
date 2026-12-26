@@ -160,6 +160,16 @@ def _payment_matches_order(payment, order):
     return True
 
 
+def _same_attempt(current, expected):
+    return (
+        current.status == expected.STATUS_NEW
+        and not current.is_preorder
+        and current.payment_id == expected.payment_id
+        and current.payment_idempotence_key == expected.payment_idempotence_key
+        and current.total == expected.total
+    )
+
+
 def mark_order_paid(order):
     """
     Идемпотентный переход NEW -> PAID.
@@ -176,7 +186,7 @@ def mark_order_paid(order):
 
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
-        if locked.status != Order.STATUS_NEW:
+        if not _same_attempt(locked, order):
             return locked
         locked.status = Order.STATUS_PAID
         locked.save(update_fields=["status"])
@@ -192,7 +202,7 @@ def mark_order_cancelled(order):
 
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
-        if locked.status != Order.STATUS_NEW:
+        if not _same_attempt(locked, order):
             return locked
         locked.status = Order.STATUS_CANCELLED
         locked.save(update_fields=["status"])
@@ -211,7 +221,7 @@ def sync_order_payment(order, expected_payment_id=None):
     (id/сумма/валюта/metadata.order_id) — заказ не меняется, пишется warning.
 
     Возвращает (order, payment). payment может быть None, если у заказа ещё
-    нет payment_id. Бросает PaymentAPIUnavailable при сетевой/API-ошибке —
+    нет payment_id или проверка не пройдена. Бросает PaymentAPIUnavailable при сетевой/API-ошибке —
     заказ в этом случае гарантированно не меняется.
     """
     payment_id = expected_payment_id or order.payment_id
@@ -225,13 +235,21 @@ def sync_order_payment(order, expected_payment_id=None):
             "ЮKassa: платёж %s не прошёл верификацию для заказа №%s (id/сумма/валюта/order_id не совпали)",
             payment_id, order.id,
         )
-        return order, payment
+        return order, None
 
     if payment.status == "succeeded":
         order = mark_order_paid(order)
     elif payment.status == "canceled":
         order = mark_order_cancelled(order)
+    else:
+        # Пока ожидали API, повторная попытка могла заменить исходную.
+        current = type(order).objects.get(pk=order.pk)
+        if not _same_attempt(current, order):
+            return current, None
+        order = current
 
+    if not _payment_matches_order(payment, order):
+        return order, None
     return order, payment
 
 

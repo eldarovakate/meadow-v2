@@ -31,11 +31,22 @@ def reserve_stock_for_lines(lines):
     в остатках, у товара без размеров размера быть не может.
     При любой ошибке — InsufficientStockError, ничего не меняется (rollback).
     """
-    from .models import ProductSizeStock
+    from .models import ProductPage, ProductSizeStock
+    from .utils import parse_price_to_int
 
+    # Одинаковый порядок захвата независимо от порядка добавления в корзину.
+    lines = sorted(lines, key=lambda row: (row["product"].pk, row.get("size") or ""))
     with transaction.atomic():
+        products = {
+            p.pk: p for p in ProductPage.objects.select_for_update()
+            .filter(pk__in={row["product"].pk for row in lines}).order_by("pk")
+        }
         for line in lines:
-            product = line["product"]
+            product = products.get(line["product"].pk)
+            if product is None or not product.live:
+                raise InsufficientStockError("Товар больше недоступен. Проверьте состав заказа.")
+            if "unit_price" in line and parse_price_to_int(product.price) != line["unit_price"]:
+                raise InsufficientStockError("Цена изменилась. Проверьте сумму в корзине.")
             size = line.get("size")
             quantity = line["quantity"]
 
@@ -74,7 +85,7 @@ def release_stock_for_order(order):
     """
     from .models import ProductSizeStock
 
-    for item in order.items.all():
+    for item in order.items.order_by("product_id", "size", "pk"):
         if not item.size or not item.product_id:
             continue
         stock = (

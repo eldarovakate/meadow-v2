@@ -25,7 +25,6 @@ from .cart import (
     get_cart_count,
     get_cart_lines,
     get_cart_summary,
-    get_cart_total,
     line_payload,
     remove_item,
     update_quantity,
@@ -138,11 +137,11 @@ def _cart_json(request, product_id=None, size=None, **extra):
 
 def cart_view(request):
     lines = get_cart_lines(request)
-    total = get_cart_total(request)
+    summary = get_cart_summary(lines)
     context = {
         "lines": lines,
-        "total": total,
-        "summary": get_cart_summary(lines),
+        "total": summary["total"],
+        "summary": summary,
         "favorite_ids": get_favorite_ids(request),
     }
     if not lines:
@@ -178,7 +177,7 @@ def checkout_view(request):
     if not lines:
         return redirect("cart")
 
-    total = get_cart_total(request)
+    total = sum(line["subtotal"] for line in lines)
     profile = Profile.objects.filter(user=request.user).first()
 
     initial = {
@@ -269,6 +268,8 @@ def order_success_view(request, order_id):
     if order.status == Order.STATUS_NEW and order.payment_id:
         try:
             order, payment = sync_order_payment(order)
+            if payment is None and order.status == Order.STATUS_NEW:
+                payment_state = "unavailable"
         except PaymentAPIUnavailable:
             payment_state = "unavailable"
 
@@ -320,14 +321,30 @@ def order_payment_retry_view(request, order_id):
         messages.error(request, "Этот заказ нельзя повторно оплатить.")
         return redirect("order_success", order_id=order.id)
 
-    lines = [
-        {"product": item.product, "size": item.size, "quantity": item.quantity}
-        for item in order.items.all()
-        if item.product_id
-    ]
-
+    # После ответа провайдера другой запрос уже мог изменить попытку оплаты.
+    previous_attempt = (order.payment_id, order.payment_idempotence_key)
     try:
         with transaction.atomic():
+            order = get_object_or_404(
+                Order.objects.select_for_update(), pk=order_id, user=request.user
+            )
+            if (
+                order.is_preorder
+                or order.status != Order.STATUS_CANCELLED
+                or (order.payment_id, order.payment_idempotence_key) != previous_attempt
+            ):
+                return redirect("order_success", order_id=order.pk)
+
+            items = list(order.items.select_for_update().order_by("pk").prefetch_related("product"))
+            if not items or any(item.product is None for item in items):
+                raise InsufficientStockError("Товар из заказа недоступен. Проверьте заказ перед оплатой.")
+            if order.total <= 0 or order.total != sum(item.subtotal for item in items):
+                raise InsufficientStockError("Не удалось подтвердить сумму заказа. Свяжитесь с нами.")
+            lines = [
+                {"product": item.product, "size": item.size, "quantity": item.quantity,
+                 "unit_price": item.unit_price}
+                for item in items
+            ]
             reserve_stock_for_lines(lines)
             # order.payment_id set = предыдущий Payment был реально создан и затем
             # достоверно подтверждён как canceled через sync_order_payment() выше —
